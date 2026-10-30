@@ -43,6 +43,7 @@ ATTR_DECODER = "decoder"
 ATTR_START_BUFFER_MS = "start_buffer_ms"
 ATTR_CATCH_UP_MS = "catch_up_ms"
 ATTR_LATENCY_LOG = "latency_log"
+ATTR_SNAPSHOT_FPS = "snapshot_fps"
 DECODERS = ["auto", "software", "hardware"]
 
 POSITIONS = ["top_left", "top_right", "bottom_left", "bottom_right", "center"]

@@ -39,6 +39,7 @@ from .const import (
     ATTR_START_BUFFER_MS,
     ATTR_CATCH_UP_MS,
     ATTR_LATENCY_LOG,
+    ATTR_SNAPSHOT_FPS,
     DECODERS,
     ATTR_OK_RESPONSE_IMAGE_PATH,
     ATTR_OK_RESPONSE_IMAGE_URL,
@@ -116,6 +117,7 @@ SHOW_SCHEMA = vol.Schema(
         vol.Optional(ATTR_START_BUFFER_MS): vol.All(vol.Coerce(int), vol.Range(min=0, max=10_000)),
         vol.Optional(ATTR_CATCH_UP_MS): vol.All(vol.Coerce(int), vol.Range(min=0, max=10_000)),
         vol.Optional(ATTR_LATENCY_LOG): cv.boolean,
+        vol.Optional(ATTR_SNAPSHOT_FPS): vol.All(vol.Coerce(int), vol.Range(min=0, max=30)),
         vol.Optional(ATTR_SLOT): cv.string,
         vol.Optional(ATTR_MARGIN, default=DEFAULT_MARGIN): vol.All(vol.Coerce(int), vol.Range(min=0, max=200)),
     },
@@ -167,6 +169,7 @@ def _build_command(
     start_buffer_ms: int | None = None,
     catch_up_ms: int | None = None,
     latency_log: bool = False,
+    snapshot_fps: int | None = None,
 ) -> str:
     parts = ["am", "broadcast", "--include-stopped-packages", "-p", PACKAGE_NAME, "-a", action]
     if camera_entity:
@@ -223,6 +226,8 @@ def _build_command(
         parts += ["--ei", "catch_up_ms", str(int(catch_up_ms))]
     if latency_log:
         parts += ["--ez", "latency_log", "true"]
+    if snapshot_fps:
+        parts += ["--ei", "snapshot_fps", str(int(snapshot_fps))]
     if duration:
         parts += ["--el", "duration_ms", str(int(duration * 1000))]
     return " ".join(parts)
@@ -331,6 +336,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             start_buffer_ms=call.data.get(ATTR_START_BUFFER_MS),
             catch_up_ms=call.data.get(ATTR_CATCH_UP_MS),
             latency_log=call.data.get(ATTR_LATENCY_LOG, False),
+            snapshot_fps=call.data.get(ATTR_SNAPSHOT_FPS),
         )
         await _send(call.data[ATTR_ENTITY_ID], command)
 

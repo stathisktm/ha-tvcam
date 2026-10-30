@@ -126,6 +126,7 @@ class CameraOverlayService : Service() {
         val explicitSlot = intent.getStringExtra(EXTRA_SLOT)?.takeIf { it.isNotBlank() }
         val iconUrl = intent.getStringExtra(EXTRA_ICON_URL)?.takeIf { it.isNotBlank() }
         val iconSizeDp = intent.getIntExtra(EXTRA_ICON_SIZE_DP, 32)
+        val snapshotFps = intent.getIntExtra("snapshot_fps", 0).coerceIn(0, 30)
 
         // Independent of the visual overlay entirely — plays on every trigger that asks for it,
         // even one that's a no-op for the visual (the same camera/message already showing just
@@ -197,6 +198,15 @@ class CameraOverlayService : Service() {
             // fills the box at once until it does.
             var posterUrl: String? = null
             var posterToken: String? = null
+            var snapshotUrl: String? = null
+            var snapshotToken: String? = null
+            if (videoUrl == null && entityId != null && snapshotFps > 0) {
+                val prefs = HaConfigPrefs(this@CameraOverlayService)
+                if (!prefs.haBaseUrl.isNullOrBlank() && !prefs.haToken.isNullOrBlank()) {
+                    snapshotUrl = prefs.haBaseUrl!!.trimEnd('/') + "/api/camera_proxy/" + entityId
+                    snapshotToken = prefs.haToken
+                }
+            }
             if (videoUrl != null && entityId != null) {
                 val prefs = HaConfigPrefs(this@CameraOverlayService)
                 if (!prefs.haBaseUrl.isNullOrBlank() && !prefs.haToken.isNullOrBlank()) {
@@ -208,7 +218,7 @@ class CameraOverlayService : Service() {
                 videoUrl != null && YoutubeResolver.isYoutubeUrl(videoUrl) -> YoutubeResolver.resolveStreamUrl(videoUrl)
                 videoUrl != null -> videoUrl
                 else -> null
-            } ?: entityId?.let { id ->
+            } ?: entityId?.takeIf { snapshotUrl == null }?.let { id ->
                 val prefs = HaConfigPrefs(this@CameraOverlayService)
                 val baseUrl = prefs.haBaseUrl
                 val token = prefs.haToken
@@ -239,6 +249,9 @@ class CameraOverlayService : Service() {
                 mjpegToken = mjpegToken,
                 posterUrl = posterUrl,
                 posterToken = posterToken,
+                snapshotUrl = snapshotUrl,
+                snapshotToken = snapshotToken,
+                snapshotFps = snapshotFps,
                 title = title,
                 message = message,
                 position = position,

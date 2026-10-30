@@ -125,12 +125,23 @@ class OverlayWindowController(private val context: Context) {
      *  camera's own AAC over RTSP does that: one frame, then the whole player stops) → again
      *  without audio; the hardware video decoder failing (on these TVs, while the broadcast
      *  holds it) → again with the software one, remembered for [HW_RETRY_AFTER_MS]. */
-    private fun startVideo(content: OverlayContent, views: SlotViews, playerView: PlayerView, box: FrameLayout, spinner: View, cfg: PlaybackTuning.Resolved) {
+    private fun startVideo(content: OverlayContent, views: SlotViews, playerView: PlayerView, box: FrameLayout, spinner: View, requested: PlaybackTuning.Resolved) {
         val url = content.hlsUrl ?: return
-        val useHardware = when (cfg.decoder) {
+        val useHardware = when (requested.decoder) {
             PlaybackTuning.Decoder.SOFTWARE -> false
             PlaybackTuning.Decoder.HARDWARE -> true
             PlaybackTuning.Decoder.AUTO -> System.currentTimeMillis() - hardwareFailedAt() > HW_RETRY_AFTER_MS
+        }
+        // The software decoder holds ~0.5 s of frames itself (measured on both TVs), so that's as
+        // close to live as it gets anyway: starting with that much buffered costs no delay and
+        // spares the first seconds the short stalls a 100 ms start gives it.
+        val cfg = if (!useHardware && requested.startBufferMs != null && content.tuning.startBufferMs == null) {
+            requested.copy(
+                startBufferMs = maxOf(requested.startBufferMs, SOFTWARE_START_BUFFER_MS),
+                catchUpMs = requested.catchUpMs?.let { maxOf(it, SOFTWARE_CATCH_UP_MS) },
+            )
+        } else {
+            requested
         }
         val renderers = if (useHardware) hardwareDecoderPreferringRenderersFactory(cfg.lowLatencyDecoder)
         else softwareDecoderPreferringRenderersFactory(cfg.lowLatencyDecoder)
@@ -361,6 +372,44 @@ class OverlayWindowController(private val context: Context) {
             }
             val isRtsp = content.hlsUrl.startsWith("rtsp", ignoreCase = true)
             startVideo(content, views, playerView, box, spinner, content.tuning.resolve(isRtsp, content.muted, content.legacyPlayer))
+        } else if (content.snapshotUrl != null) {
+            // Same box behavior as MJPEG, fed by fetching the latest snapshot over and over: each
+            // fetch starts as soon as the last one is shown (never two at once), at most
+            // snapshotFps a second — a slow fetch just means a lower rate, never a backlog.
+            val imageView = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+            box.addView(imageView, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val intervalMs = 1000L / content.snapshotFps.coerceAtLeast(1)
+            // Asked for at the box's own height: a smaller JPEG is quicker to make, send and decode.
+            val heightPx = (content.size.heightDp * density).toInt()
+            val snapshotUrl = content.snapshotUrl + (if ('?' in content.snapshotUrl) "&" else "?") + "height=$heightPx"
+            views.imageJob = scope.launch {
+                var first = true
+                var shown = 0
+                var since = android.os.SystemClock.elapsedRealtime()
+                val t0 = since
+                while (true) {
+                    val started = android.os.SystemClock.elapsedRealtime()
+                    val bitmap = ImageFetcher.fetch(snapshotUrl, content.snapshotToken)
+                    if (bitmap != null) {
+                        imageView.setImageBitmap(bitmap)
+                        shown++
+                        if (first) {
+                            first = false
+                            Log.d(TAG, "show: first snapshot ${bitmap.width}x${bitmap.height} after ${started - t0 + (android.os.SystemClock.elapsedRealtime() - started)}ms")
+                            resizeVisualToNaturalAspect(views, box, bitmap.width, bitmap.height, content, density)
+                            box.background = null
+                            spinner.visibility = View.GONE
+                        }
+                    }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (content.latencyLog && now - since >= 5_000) {
+                        Log.i("TvcamLatency", "snapshots: ${shown * 1000 / (now - since)} fps")
+                        shown = 0
+                        since = now
+                    }
+                    kotlinx.coroutines.delay((intervalMs - (now - started)).coerceAtLeast(10))
+                }
+            }
         } else if (content.mjpegUrl != null) {
             // Same box behavior as a photo (natural-aspect resize on the first frame), just fed
             // continuously; teardown cancels imageJob, which closes the HTTP stream.
@@ -684,6 +733,8 @@ class OverlayWindowController(private val context: Context) {
         const val EXIT_DURATION_MS = 200L
         const val HW_RETRY_AFTER_MS = 6 * 60 * 60_000L
         const val PREF_HW_FAILED_AT = "hw_decoder_failed_at"
+        const val SOFTWARE_START_BUFFER_MS = 500
+        const val SOFTWARE_CATCH_UP_MS = 600
         val DECODER_ERRORS = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
     }
 }

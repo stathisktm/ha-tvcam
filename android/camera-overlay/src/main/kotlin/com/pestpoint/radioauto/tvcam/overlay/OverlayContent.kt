@@ -65,8 +65,16 @@ data class OverlayContent(
      *  picture is there at once. */
     val posterUrl: String? = null,
     val posterToken: String? = null,
+    /** "Live" from snapshots: [snapshotUrl] (HA's camera_proxy) fetched [snapshotFps] times a
+     *  second, sent with [snapshotToken]. For a Frigate camera behind a slow link this opens at
+     *  once (Frigate always has its latest decoded frame ready — no keyframe to wait for) and
+     *  keeps going through the link's hiccups; HA's own MJPEG for Frigate cameras is just this at
+     *  2 fps. */
+    val snapshotUrl: String? = null,
+    val snapshotToken: String? = null,
+    val snapshotFps: Int = 0,
 ) {
-    val hasVisual: Boolean get() = hlsUrl != null || mjpegUrl != null || imageUrl != null
+    val hasVisual: Boolean get() = hlsUrl != null || mjpegUrl != null || snapshotUrl != null || imageUrl != null
     val hasText: Boolean get() = !title.isNullOrBlank() || !message.isNullOrBlank() || iconUrl != null
     val isEmpty: Boolean get() = !hasVisual && !hasText
 }

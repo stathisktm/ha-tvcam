@@ -244,6 +244,16 @@ show:
           min: 0
           max: 5000
           unit_of_measurement: ms
+    snapshot_fps:
+      name: Snapshot fps
+      description: >-
+        With camera_entity (and no video_url): show the camera as its latest snapshot fetched
+        this many times a second instead of a video stream. Opens at once and copes with a slow
+        or unstable link — best for Frigate cameras (Frigate's picture updates at its detect fps).
+      selector:
+        number:
+          min: 0
+          max: 30
     latency_log:
       name: Latency log
       description: Advanced — measurement logging on the TV (logcat tag TvcamLatency).

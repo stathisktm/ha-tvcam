@@ -134,6 +134,10 @@
         "latency_log": {
           "name": "Latency log",
           "description": "Advanced — measurement logging on the TV (logcat tag TvcamLatency)."
+        },
+        "snapshot_fps": {
+          "name": "Snapshot fps",
+          "description": "With camera_entity (no video_url): the latest snapshot this many times a second instead of a stream — opens at once, copes with a slow link (best for Frigate cameras)."
         }
       }
     },
