@@ -56,8 +56,11 @@ class LatencyProbe(private val player: ExoPlayer, private val label: String) : A
         log("released (dropped=$dropped)")
     }
 
+    private var stalls = 0
+
     override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
         log("state ${stateName(state)}")
+        if (state == Player.STATE_BUFFERING && summary.containsKey("READY")) summary["stalls"] = "${++stalls}"
         summary.putIfAbsent(stateName(state), "${since()}ms")
     }
 

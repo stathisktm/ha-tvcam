@@ -64,6 +64,8 @@ class OverlayWindowController(private val context: Context) {
         var player: ExoPlayer? = null
         var probe: LatencyProbe? = null
         var catchUp: LiveCatchUp? = null
+        var poster: ImageView? = null
+        var posterDone = false
         var imageJob: Job? = null
         var iconJob: Job? = null
         var iconView: ImageView? = null
@@ -150,6 +152,9 @@ class OverlayWindowController(private val context: Context) {
             override fun onRenderedFirstFrame() {
                 box.background = null
                 spinner.visibility = View.GONE
+                views.posterDone = true
+                views.poster?.let { box.removeView(it) }
+                views.poster = null
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -340,6 +345,20 @@ class OverlayWindowController(private val context: Context) {
                 setShutterBackgroundColor(Color.TRANSPARENT)
             }
             box.addView(playerView, 0)
+            if (content.posterUrl != null) {
+                // Beneath the (still transparent) video until its first frame covers it.
+                val poster = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                box.addView(poster, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                views.imageJob = scope.launch {
+                    val bitmap = ImageFetcher.fetch(content.posterUrl, content.posterToken) ?: return@launch
+                    if (views.posterDone) return@launch
+                    poster.setImageBitmap(bitmap)
+                    box.background = null
+                    spinner.visibility = View.GONE
+                    Log.d(TAG, "show: poster ${bitmap.width}x${bitmap.height}")
+                }
+                views.poster = poster
+            }
             val isRtsp = content.hlsUrl.startsWith("rtsp", ignoreCase = true)
             startVideo(content, views, playerView, box, spinner, content.tuning.resolve(isRtsp, content.muted, content.legacyPlayer))
         } else if (content.mjpegUrl != null) {
@@ -568,6 +587,8 @@ class OverlayWindowController(private val context: Context) {
         ImageFetcher.stopIfAnimated(views.iconView?.drawable)
         views.iconView = null
         stopVideo(views)
+        views.poster = null
+        views.posterDone = false
         val view = views.rootView
         views.rootView = null
         if (view != null) {

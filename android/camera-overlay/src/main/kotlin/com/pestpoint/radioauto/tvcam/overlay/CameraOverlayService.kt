@@ -193,6 +193,17 @@ class CameraOverlayService : Service() {
             // nothing left.
             var mjpegUrl: String? = null
             var mjpegToken: String? = null
+            // video_url + camera_entity: the video plays from the URL, the entity's snapshot
+            // fills the box at once until it does.
+            var posterUrl: String? = null
+            var posterToken: String? = null
+            if (videoUrl != null && entityId != null) {
+                val prefs = HaConfigPrefs(this@CameraOverlayService)
+                if (!prefs.haBaseUrl.isNullOrBlank() && !prefs.haToken.isNullOrBlank()) {
+                    posterUrl = prefs.haBaseUrl!!.trimEnd('/') + "/api/camera_proxy/" + entityId
+                    posterToken = prefs.haToken
+                }
+            }
             val hlsUrl = when {
                 videoUrl != null && YoutubeResolver.isYoutubeUrl(videoUrl) -> YoutubeResolver.resolveStreamUrl(videoUrl)
                 videoUrl != null -> videoUrl
@@ -226,6 +237,8 @@ class CameraOverlayService : Service() {
                 imageUrl = imageUrl,
                 mjpegUrl = mjpegUrl,
                 mjpegToken = mjpegToken,
+                posterUrl = posterUrl,
+                posterToken = posterToken,
                 title = title,
                 message = message,
                 position = position,

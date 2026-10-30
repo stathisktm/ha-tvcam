@@ -23,9 +23,11 @@ object ImageFetcher {
 
     /** Never throws — null on any failure (unreachable URL, not an image, decode failure), same
      *  silent idiom used everywhere else in this app. */
-    suspend fun fetch(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun fetch(url: String, bearerToken: String? = null): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder().url(url).build()
+            val request = Request.Builder().url(url).apply {
+                if (!bearerToken.isNullOrBlank()) header("Authorization", "Bearer $bearerToken")
+            }.build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
                 response.body?.byteStream()?.use(BitmapFactory::decodeStream)

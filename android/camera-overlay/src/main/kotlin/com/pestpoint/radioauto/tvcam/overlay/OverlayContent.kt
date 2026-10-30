@@ -59,6 +59,12 @@ data class OverlayContent(
     val legacyPlayer: Boolean = false,
     /** `latency_log: true` from HA: measurement logging of the live player (logcat tag TvcamLatency). */
     val latencyLog: Boolean = false,
+    /** Shown in the video box the moment it opens, until the video's first frame: HA's latest
+     *  snapshot of [camera_entity] when a video_url is given too (sent with [posterToken]). For a
+     *  camera behind a slow link the stream can take seconds to reach a keyframe; Frigate's last
+     *  picture is there at once. */
+    val posterUrl: String? = null,
+    val posterToken: String? = null,
 ) {
     val hasVisual: Boolean get() = hlsUrl != null || mjpegUrl != null || imageUrl != null
     val hasText: Boolean get() = !title.isNullOrBlank() || !message.isNullOrBlank() || iconUrl != null
