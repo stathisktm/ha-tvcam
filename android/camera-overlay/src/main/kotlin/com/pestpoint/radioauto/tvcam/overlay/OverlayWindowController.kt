@@ -24,10 +24,14 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.pestpoint.radioauto.tvcam.R
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -58,6 +62,8 @@ class OverlayWindowController(private val context: Context) {
     private class SlotViews {
         var rootView: View? = null
         var player: ExoPlayer? = null
+        var probe: LatencyProbe? = null
+        var catchUp: LiveCatchUp? = null
         var imageJob: Job? = null
         var iconJob: Job? = null
         var iconView: ImageView? = null
@@ -84,14 +90,104 @@ class OverlayWindowController(private val context: Context) {
     // overlay window visible but showing nothing. Forcing a software-only decoder sidesteps that
     // hardware contention entirely, at the cost of some extra CPU for this small overlay surface.
     // Confirmed fixed live on-device (both over a normal broadcast and over YouTube playback).
-    private val softwareDecoderPreferringRenderersFactory by lazy {
-        DefaultRenderersFactory(context).setMediaCodecSelector(
+    private fun softwareDecoderPreferringRenderersFactory(lowLatency: Boolean) =
+        LowLatencyRenderersFactory(context, lowLatency).setMediaCodecSelector(
             MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
                 val all = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
                 val softwareOnly = all.filter { it.softwareOnly }
                 softwareOnly.ifEmpty { all }
             },
         )
+
+    /** Hardware decoders first, software ones only as the fallback (and if a hardware one can't
+     *  even be created, ExoPlayer moves on to the next — see setEnableDecoderFallback). */
+    private fun hardwareDecoderPreferringRenderersFactory(lowLatency: Boolean) =
+        LowLatencyRenderersFactory(context, lowLatency)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(
+                MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                    val all = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+                    all.filter { it.hardwareAccelerated && !it.softwareOnly } + all.filter { !it.hardwareAccelerated || it.softwareOnly }
+                },
+            )
+
+    /** Waits for only [startMs] of media before starting (and after a stall) — ExoPlayer's
+     *  default 2.5 s/5 s is meant for VOD, and on a real-time live stream it never catches up. */
+    private fun lowLatencyLoadControl(startMs: Int) = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(maxOf(startMs, 1_000), maxOf(startMs * 4, 4_000), startMs, startMs)
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
+
+    /** Starts (or, after a decoder failure, restarts) the live video in [playerView] with [cfg].
+     *  Two failures get one automatic retry with safer settings: the audio decoder failing (a
+     *  camera's own AAC over RTSP does that: one frame, then the whole player stops) → again
+     *  without audio; the hardware video decoder failing (on these TVs, while the broadcast
+     *  holds it) → again with the software one, remembered for [HW_RETRY_AFTER_MS]. */
+    private fun startVideo(content: OverlayContent, views: SlotViews, playerView: PlayerView, box: FrameLayout, spinner: View, cfg: PlaybackTuning.Resolved) {
+        val url = content.hlsUrl ?: return
+        val useHardware = when (cfg.decoder) {
+            PlaybackTuning.Decoder.SOFTWARE -> false
+            PlaybackTuning.Decoder.HARDWARE -> true
+            PlaybackTuning.Decoder.AUTO -> System.currentTimeMillis() - hardwareFailedAt() > HW_RETRY_AFTER_MS
+        }
+        val renderers = if (useHardware) hardwareDecoderPreferringRenderersFactory(cfg.lowLatencyDecoder)
+        else softwareDecoderPreferringRenderersFactory(cfg.lowLatencyDecoder)
+        val exo = ExoPlayer.Builder(context, renderers)
+            .setMediaSourceFactory(CameraMediaSourceFactory(context, rtspForceTcp = cfg.rtspTcp))
+            .apply { cfg.startBufferMs?.let { setLoadControl(lowLatencyLoadControl(it)) } }
+            .build()
+        if (!cfg.audioOn) {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+        }
+        if (content.latencyLog) {
+            views.probe = LatencyProbe(exo, "${url.substringBefore('?').takeLast(40)} hw=$useHardware $cfg").also { it.start() }
+        }
+        if (cfg.catchUpMs != null && (content.muted || !cfg.audioOn)) {
+            views.catchUp = LiveCatchUp(exo, cfg.catchUpMs).also { it.start() }
+        }
+        exo.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                box.background = null
+                spinner.visibility = View.GONE
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (views.player !== exo || error.errorCode !in DECODER_ERRORS) return
+                val renderer = (error as? ExoPlaybackException)?.rendererName.orEmpty()
+                val retry = when {
+                    cfg.audioOn && renderer.contains("Audio") -> cfg.copy(audioOn = false)
+                    useHardware && cfg.decoder != PlaybackTuning.Decoder.SOFTWARE && !renderer.contains("Audio") -> {
+                        prefs.edit().putLong(PREF_HW_FAILED_AT, System.currentTimeMillis()).apply()
+                        cfg.copy(decoder = PlaybackTuning.Decoder.SOFTWARE)
+                    }
+                    else -> null
+                } ?: return
+                Log.w(TAG, "video: ${error.errorCodeName} in ${renderer.ifBlank { "?" }} — retrying with $retry")
+                stopVideo(views)
+                startVideo(content, views, playerView, box, spinner, retry)
+            }
+        })
+        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.volume = if (content.muted) 0f else 1f
+        exo.prepare()
+        exo.playWhenReady = true
+        playerView.player = exo
+        views.player = exo
+    }
+
+    // When the hardware decoder last failed on this TV — kept across app restarts, so the first
+    // video after one doesn't lose ~2.5 s finding out again while the broadcast holds it.
+    private val prefs by lazy { context.getSharedPreferences("tvcam_video", Context.MODE_PRIVATE) }
+    private fun hardwareFailedAt(): Long = prefs.getLong(PREF_HW_FAILED_AT, 0L)
+
+    private fun stopVideo(views: SlotViews) {
+        views.probe?.stop()
+        views.probe = null
+        views.catchUp?.stop()
+        views.catchUp = null
+        views.player?.release()
+        views.player = null
     }
 
     /** No-op if the "draw over other apps" permission isn't granted — some Android TV boxes'
@@ -232,20 +328,6 @@ class OverlayWindowController(private val context: Context) {
         box.addView(spinner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
         if (content.hlsUrl != null) {
-            val exo = ExoPlayer.Builder(context, softwareDecoderPreferringRenderersFactory)
-                .setMediaSourceFactory(CameraMediaSourceFactory(context))
-                .build().apply {
-                    setMediaItem(MediaItem.fromUri(content.hlsUrl))
-                    volume = if (content.muted) 0f else 1f
-                    prepare()
-                    playWhenReady = true
-                    addListener(object : Player.Listener {
-                        override fun onRenderedFirstFrame() {
-                            box.background = null
-                            spinner.visibility = View.GONE
-                        }
-                    })
-                }
             // Inflated (not `PlayerView(context)` directly) — surface_type=texture_view can only
             // be set via this XML attribute at construction, there's no post-hoc setter for it.
             // texture_view is load-bearing here, not cosmetic: the default SurfaceView is
@@ -254,12 +336,12 @@ class OverlayWindowController(private val context: Context) {
             // stayed a solid black rectangle regardless of shutter color. TextureView participates
             // in normal View compositing instead.
             val playerView = (LayoutInflater.from(context).inflate(R.layout.overlay_player_view, box, false) as PlayerView).apply {
-                player = exo
                 useController = false
                 setShutterBackgroundColor(Color.TRANSPARENT)
             }
             box.addView(playerView, 0)
-            views.player = exo
+            val isRtsp = content.hlsUrl.startsWith("rtsp", ignoreCase = true)
+            startVideo(content, views, playerView, box, spinner, content.tuning.resolve(isRtsp, content.muted, content.legacyPlayer))
         } else if (content.mjpegUrl != null) {
             // Same box behavior as a photo (natural-aspect resize on the first frame), just fed
             // continuously; teardown cancels imageJob, which closes the HTTP stream.
@@ -485,8 +567,7 @@ class OverlayWindowController(private val context: Context) {
         views.iconJob = null
         ImageFetcher.stopIfAnimated(views.iconView?.drawable)
         views.iconView = null
-        views.player?.release()
-        views.player = null
+        stopVideo(views)
         val view = views.rootView
         views.rootView = null
         if (view != null) {
@@ -580,5 +661,8 @@ class OverlayWindowController(private val context: Context) {
         const val ENTER_EXIT_SCALE = 0.92f
         const val ENTER_DURATION_MS = 280L
         const val EXIT_DURATION_MS = 200L
+        const val HW_RETRY_AFTER_MS = 6 * 60 * 60_000L
+        const val PREF_HW_FAILED_AT = "hw_decoder_failed_at"
+        val DECODER_ERRORS = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
     }
 }

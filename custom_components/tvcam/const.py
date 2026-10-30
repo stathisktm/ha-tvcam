@@ -37,6 +37,13 @@ ATTR_MARGIN = "margin"
 ATTR_TEXT_LAYOUT = "text_layout"
 ATTR_ICON_URL = "icon_url"
 ATTR_ICON_SIZE = "icon_size"
+# Live-video player (TV app 0.3+). Unset = the app's low-latency defaults.
+ATTR_LOW_LATENCY = "low_latency"
+ATTR_DECODER = "decoder"
+ATTR_START_BUFFER_MS = "start_buffer_ms"
+ATTR_CATCH_UP_MS = "catch_up_ms"
+ATTR_LATENCY_LOG = "latency_log"
+DECODERS = ["auto", "software", "hardware"]
 
 POSITIONS = ["top_left", "top_right", "bottom_left", "bottom_right", "center"]
 DEFAULT_POSITION = "bottom_right"

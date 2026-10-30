@@ -34,6 +34,12 @@ from .const import (
     ATTR_MARGIN,
     ATTR_MESSAGE,
     ATTR_MUTED,
+    ATTR_LOW_LATENCY,
+    ATTR_DECODER,
+    ATTR_START_BUFFER_MS,
+    ATTR_CATCH_UP_MS,
+    ATTR_LATENCY_LOG,
+    DECODERS,
     ATTR_OK_RESPONSE_IMAGE_PATH,
     ATTR_OK_RESPONSE_IMAGE_URL,
     ATTR_OK_RESPONSE_MESSAGE,
@@ -105,6 +111,11 @@ SHOW_SCHEMA = vol.Schema(
         vol.Optional(ATTR_OK_RESPONSE_IMAGE_URL): cv.string,
         vol.Optional(ATTR_OK_RESPONSE_IMAGE_PATH): cv.string,
         vol.Optional(ATTR_MUTED, default=False): cv.boolean,
+        vol.Optional(ATTR_LOW_LATENCY): cv.boolean,
+        vol.Optional(ATTR_DECODER): vol.In(DECODERS),
+        vol.Optional(ATTR_START_BUFFER_MS): vol.All(vol.Coerce(int), vol.Range(min=0, max=10_000)),
+        vol.Optional(ATTR_CATCH_UP_MS): vol.All(vol.Coerce(int), vol.Range(min=0, max=10_000)),
+        vol.Optional(ATTR_LATENCY_LOG): cv.boolean,
         vol.Optional(ATTR_SLOT): cv.string,
         vol.Optional(ATTR_MARGIN, default=DEFAULT_MARGIN): vol.All(vol.Coerce(int), vol.Range(min=0, max=200)),
     },
@@ -151,6 +162,11 @@ def _build_command(
     margin: int | None = None,
     icon_url: str | None = None,
     icon_size: int | None = None,
+    low_latency: bool | None = None,
+    decoder: str | None = None,
+    start_buffer_ms: int | None = None,
+    catch_up_ms: int | None = None,
+    latency_log: bool = False,
 ) -> str:
     parts = ["am", "broadcast", "--include-stopped-packages", "-p", PACKAGE_NAME, "-a", action]
     if camera_entity:
@@ -197,6 +213,16 @@ def _build_command(
         parts += ["--es", "icon_url", _shell_quote(icon_url)]
         if icon_size is not None:
             parts += ["--ei", "icon_size", str(int(icon_size))]
+    if low_latency is not None:
+        parts += ["--es", "low_latency", "true" if low_latency else "false"]
+    if decoder:
+        parts += ["--es", "decoder", _shell_quote(decoder)]
+    if start_buffer_ms is not None:
+        parts += ["--ei", "start_buffer_ms", str(int(start_buffer_ms))]
+    if catch_up_ms is not None:
+        parts += ["--ei", "catch_up_ms", str(int(catch_up_ms))]
+    if latency_log:
+        parts += ["--ez", "latency_log", "true"]
     if duration:
         parts += ["--el", "duration_ms", str(int(duration * 1000))]
     return " ".join(parts)
@@ -300,6 +326,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             margin=call.data.get(ATTR_MARGIN, DEFAULT_MARGIN),
             icon_url=icon_url,
             icon_size=call.data.get(ATTR_ICON_SIZE, DEFAULT_ICON_SIZE),
+            low_latency=call.data.get(ATTR_LOW_LATENCY),
+            decoder=call.data.get(ATTR_DECODER),
+            start_buffer_ms=call.data.get(ATTR_START_BUFFER_MS),
+            catch_up_ms=call.data.get(ATTR_CATCH_UP_MS),
+            latency_log=call.data.get(ATTR_LATENCY_LOG, False),
         )
         await _send(call.data[ATTR_ENTITY_ID], command)
 

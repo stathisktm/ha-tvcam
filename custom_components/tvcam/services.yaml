@@ -212,6 +212,43 @@ show:
       default: false
       selector:
         boolean:
+    low_latency:
+      name: Low latency
+      description: >-
+        Live-video player tuned for the lowest delay (TV app 0.3+, on by default): starts after
+        100 ms of video instead of 2.5 s, catches up to live, low-latency decoder, no audio track
+        when muted. Off restores the old player settings.
+      selector:
+        boolean:
+    decoder:
+      name: Video decoder
+      description: >-
+        auto (default) tries the TV's hardware decoder and falls back to software if it's busy
+        with the broadcast (remembered for 6 h); software/hardware force one.
+      selector:
+        select:
+          options: [auto, software, hardware]
+    start_buffer_ms:
+      name: Start buffer
+      description: Advanced — video buffered before starting (ms). Default 100 for RTSP.
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: ms
+    catch_up_ms:
+      name: Catch-up target
+      description: Advanced — how close to live the player keeps a muted RTSP stream (ms, 0 = off). Default 150.
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: ms
+    latency_log:
+      name: Latency log
+      description: Advanced — measurement logging on the TV (logcat tag TvcamLatency).
+      selector:
+        boolean:
     slot:
       name: Slot
       description: >-

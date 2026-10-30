@@ -24,7 +24,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
  * issue already hit and fixed in the tv module for the exact same reason.
  */
 @UnstableApi
-class CameraMediaSourceFactory(context: Context) : MediaSource.Factory {
+class CameraMediaSourceFactory(context: Context, rtspForceTcp: Boolean = true) : MediaSource.Factory {
 
     private val defaultFactory = DefaultMediaSourceFactory(
         DefaultDataSource.Factory(
@@ -34,7 +34,7 @@ class CameraMediaSourceFactory(context: Context) : MediaSource.Factory {
                 .setAllowCrossProtocolRedirects(true),
         ),
     )
-    private val rtspFactory = RtspMediaSource.Factory().setForceUseRtpTcp(true)
+    private val rtspFactory = RtspMediaSource.Factory().setForceUseRtpTcp(rtspForceTcp)
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val scheme = mediaItem.localConfiguration?.uri?.scheme?.lowercase()

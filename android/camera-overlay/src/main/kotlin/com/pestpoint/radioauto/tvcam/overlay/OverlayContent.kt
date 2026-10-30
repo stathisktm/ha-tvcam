@@ -53,6 +53,12 @@ data class OverlayContent(
      *  next to text, e.g. an animated weather icon beside "22°C". Animated WebP/GIF keep playing. */
     val iconUrl: String? = null,
     val iconSizeDp: Int = 32,
+    /** Live-video player settings (buffering, decoder, audio, RTSP transport) — see [PlaybackTuning]. */
+    val tuning: PlaybackTuning = PlaybackTuning(),
+    /** `low_latency: false` from HA: the pre-0.3 player settings for whatever [tuning] leaves unset. */
+    val legacyPlayer: Boolean = false,
+    /** `latency_log: true` from HA: measurement logging of the live player (logcat tag TvcamLatency). */
+    val latencyLog: Boolean = false,
 ) {
     val hasVisual: Boolean get() = hlsUrl != null || mjpegUrl != null || imageUrl != null
     val hasText: Boolean get() = !title.isNullOrBlank() || !message.isNullOrBlank() || iconUrl != null

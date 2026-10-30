@@ -114,6 +114,26 @@
         "margin": {
           "name": "Edge margin",
           "description": "Distance in dp from the screen edge(s) for a non-center position. Lower it (e.g. to 0-2) to hug the very edge — useful for a small permanent status-style widget (weather, temperature, ...) that should sit right at the screen's limit rather than visibly inset from it. Ignored for a center position."
+        },
+        "low_latency": {
+          "name": "Low latency",
+          "description": "Live-video player tuned for the lowest delay (TV app 0.3+, on by default). Off restores the old player settings."
+        },
+        "decoder": {
+          "name": "Video decoder",
+          "description": "auto (default): hardware, falling back to software while the broadcast uses it; or force software/hardware."
+        },
+        "start_buffer_ms": {
+          "name": "Start buffer",
+          "description": "Advanced — video buffered before starting (ms). Default 100 for RTSP."
+        },
+        "catch_up_ms": {
+          "name": "Catch-up target",
+          "description": "Advanced — how close to live a muted RTSP stream is kept (ms, 0 = off). Default 150."
+        },
+        "latency_log": {
+          "name": "Latency log",
+          "description": "Advanced — measurement logging on the TV (logcat tag TvcamLatency)."
         }
       }
     },

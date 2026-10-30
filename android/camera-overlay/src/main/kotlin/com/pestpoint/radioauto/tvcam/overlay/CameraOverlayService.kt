@@ -237,6 +237,10 @@ class CameraOverlayService : Service() {
                 okWebhookUrl = okWebhookUrl,
                 okResponseMessage = okResponseMessage,
                 muted = muted,
+                tuning = PlaybackTuning.fromIntent(intent),
+                legacyPlayer = PlaybackTuning.legacyFromIntent(intent),
+                latencyLog = intent.getBooleanExtra("latency_log", false) ||
+                    intent.getStringExtra("latency_log")?.lowercase() in setOf("true", "1", "on"),
                 marginDp = marginDp,
                 textLayout = textLayout,
                 iconUrl = iconUrl,
