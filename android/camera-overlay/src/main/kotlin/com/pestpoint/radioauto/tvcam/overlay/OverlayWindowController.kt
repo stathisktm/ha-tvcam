@@ -382,32 +382,47 @@ class OverlayWindowController(private val context: Context) {
             // Asked for at the box's own height: a smaller JPEG is quicker to make, send and decode.
             val heightPx = (content.size.heightDp * density).toInt()
             val snapshotUrl = content.snapshotUrl + (if ('?' in content.snapshotUrl) "&" else "?") + "height=$heightPx"
+            // Two fetchers, staggered by half a period, each starting its next fetch as soon as
+            // its last one is back (never a backlog): one round trip (~120 ms here) no longer caps
+            // the rate. Only a picture newer than the one on screen is shown.
             views.imageJob = scope.launch {
                 var first = true
+                var lastShownStart = 0L
                 var shown = 0
+                var fresh = 0
+                var previous: android.graphics.Bitmap? = null
                 var since = android.os.SystemClock.elapsedRealtime()
                 val t0 = since
-                while (true) {
-                    val started = android.os.SystemClock.elapsedRealtime()
-                    val bitmap = ImageFetcher.fetch(snapshotUrl, content.snapshotToken)
-                    if (bitmap != null) {
-                        imageView.setImageBitmap(bitmap)
-                        shown++
-                        if (first) {
-                            first = false
-                            Log.d(TAG, "show: first snapshot ${bitmap.width}x${bitmap.height} after ${started - t0 + (android.os.SystemClock.elapsedRealtime() - started)}ms")
-                            resizeVisualToNaturalAspect(views, box, bitmap.width, bitmap.height, content, density)
-                            box.background = null
-                            spinner.visibility = View.GONE
+                repeat(SNAPSHOT_FETCHERS) { worker ->
+                    launch {
+                        kotlinx.coroutines.delay(intervalMs * worker / SNAPSHOT_FETCHERS)
+                        while (true) {
+                            val started = android.os.SystemClock.elapsedRealtime()
+                            val bitmap = ImageFetcher.fetch(snapshotUrl, content.snapshotToken)
+                            if (bitmap != null && started > lastShownStart) {
+                                lastShownStart = started
+                                if (previous?.sameAs(bitmap) != true) fresh++
+                                previous = bitmap
+                                imageView.setImageBitmap(bitmap)
+                                shown++
+                                if (first) {
+                                    first = false
+                                    Log.d(TAG, "show: first snapshot ${bitmap.width}x${bitmap.height} after ${android.os.SystemClock.elapsedRealtime() - t0}ms")
+                                    resizeVisualToNaturalAspect(views, box, bitmap.width, bitmap.height, content, density)
+                                    box.background = null
+                                    spinner.visibility = View.GONE
+                                }
+                            }
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (content.latencyLog && now - since >= 5_000) {
+                                Log.i("TvcamLatency", "snapshots: ${shown * 1000 / (now - since)} fps shown, ${fresh * 1000 / (now - since)} fps new pictures")
+                                shown = 0
+                                fresh = 0
+                                since = now
+                            }
+                            kotlinx.coroutines.delay((intervalMs * SNAPSHOT_FETCHERS - (now - started)).coerceAtLeast(10))
                         }
                     }
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (content.latencyLog && now - since >= 5_000) {
-                        Log.i("TvcamLatency", "snapshots: ${shown * 1000 / (now - since)} fps")
-                        shown = 0
-                        since = now
-                    }
-                    kotlinx.coroutines.delay((intervalMs - (now - started)).coerceAtLeast(10))
                 }
             }
         } else if (content.mjpegUrl != null) {
@@ -735,6 +750,7 @@ class OverlayWindowController(private val context: Context) {
         const val PREF_HW_FAILED_AT = "hw_decoder_failed_at"
         const val SOFTWARE_START_BUFFER_MS = 500
         const val SOFTWARE_CATCH_UP_MS = 600
+        const val SNAPSHOT_FETCHERS = 1 // measured: a second one added load, not pictures (HA/Frigate is the limit)
         val DECODER_ERRORS = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
     }
 }
