@@ -23,6 +23,8 @@ class KeepAliveService : Service() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
+        // native WebRTC ready before the first webrtc_url show (saves ~1.5 s on the TV)
+        NativeWebRtcView.prewarm(this)
     }
 
     // Every startForegroundService() call needs its own startForeground() within ~5s, not just the

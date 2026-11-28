@@ -73,8 +73,13 @@ data class OverlayContent(
     val snapshotUrl: String? = null,
     val snapshotToken: String? = null,
     val snapshotFps: Int = 0,
+    /** Live over WebRTC from go2rtc — its `/api/webrtc?src=<stream>` endpoint (see
+     *  [WebRtcView]). Same as HA's webrtc-camera card: UDP, late packets dropped instead of
+     *  waited for, no player buffer, so a camera behind a bad link stays near-live. Wins over
+     *  every other visual when set; [posterUrl] (camera_entity) fills the box until it plays. */
+    val webrtcUrl: String? = null,
 ) {
-    val hasVisual: Boolean get() = hlsUrl != null || mjpegUrl != null || snapshotUrl != null || imageUrl != null
+    val hasVisual: Boolean get() = webrtcUrl != null || hlsUrl != null || mjpegUrl != null || snapshotUrl != null || imageUrl != null
     val hasText: Boolean get() = !title.isNullOrBlank() || !message.isNullOrBlank() || iconUrl != null
     val isEmpty: Boolean get() = !hasVisual && !hasText
 }

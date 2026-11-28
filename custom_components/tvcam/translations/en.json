@@ -138,6 +138,18 @@
         "snapshot_fps": {
           "name": "Snapshot fps",
           "description": "With camera_entity (no video_url): the latest snapshot this many times a second instead of a stream — opens at once, copes with a slow link (best for Frigate cameras)."
+        },
+        "webrtc_src": {
+          "name": "WebRTC stream (go2rtc)",
+          "description": "Name of a go2rtc stream (e.g. Aylh) to play over WebRTC, like the webrtc-camera card. Wins over video_url/snapshot_fps; camera_entity is shown as a poster until it plays."
+        },
+        "webrtc_url": {
+          "name": "WebRTC URL",
+          "description": "Instead of webrtc_src: the full go2rtc endpoint, e.g. http://192.168.33.107:1984/api/webrtc?src=Aylh"
+        },
+        "webrtc_port": {
+          "name": "go2rtc port",
+          "description": "Port of go2rtc's API for webrtc_src (default 1984)."
         }
       }
     },

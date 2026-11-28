@@ -66,6 +66,8 @@ class OverlayWindowController(private val context: Context) {
         var catchUp: LiveCatchUp? = null
         var poster: ImageView? = null
         var posterDone = false
+        var webRtc: NativeWebRtcView? = null
+        var mjpegJob: Job? = null
         var imageJob: Job? = null
         var iconJob: Job? = null
         var iconView: ImageView? = null
@@ -343,7 +345,73 @@ class OverlayWindowController(private val context: Context) {
         val spinner = ProgressBar(context).apply { isIndeterminate = true }
         box.addView(spinner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
-        if (content.hlsUrl != null) {
+        if (content.webrtcUrl != null) {
+            // WebRTC from go2rtc (new in 0.4.0, used only when webrtc_url is given — every other
+            // branch below is unchanged). Poster (camera_entity snapshot) underneath until it plays.
+            // The main TV can't decode WebRTC H.264 while live TV holds its hardware decoder
+            // (WebView logs "NullVideoDecoder" — no software H.264 there): if nothing has played
+            // after WEBRTC_FALLBACK_MS the same go2rtc stream is shown as MJPEG instead (software
+            // JPEG decode, works on top of live TV), and that is remembered for WEBRTC_RETRY_MS so
+            // the next show goes straight to MJPEG.
+            val mjpegFallback = content.webrtcUrl.replace("/api/webrtc?", "/api/stream.mjpeg?")
+            fun startMjpeg() {
+                val imageView = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                box.addView(imageView, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                views.mjpegJob?.cancel()
+                views.mjpegJob = scope.launch {
+                    var first = true
+                    MjpegStreamReader.play(mjpegFallback, null) { bitmap ->
+                        imageView.setImageBitmap(bitmap)
+                        if (first) {
+                            first = false
+                            views.posterDone = true
+                            views.poster?.let { box.removeView(it) }
+                            Log.d(TAG, "show: first go2rtc MJPEG frame ${bitmap.width}x${bitmap.height}")
+                            box.background = null
+                            spinner.visibility = View.GONE
+                        }
+                    }
+                }
+            }
+            if (content.posterUrl != null) {
+                val poster = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                box.addView(poster, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                views.imageJob = scope.launch {
+                    val bitmap = ImageFetcher.fetch(content.posterUrl, content.posterToken) ?: return@launch
+                    if (views.posterDone) return@launch
+                    poster.setImageBitmap(bitmap)
+                    box.background = null
+                    spinner.visibility = View.GONE
+                }
+                views.poster = poster
+            }
+            val failedAgo = System.currentTimeMillis() - prefs.getLong(PREF_WEBRTC_FAILED_AT, 0L)
+            if (failedAgo in 0 until WEBRTC_RETRY_MS) {
+                Log.d(TAG, "show: WebRTC failed ${failedAgo / 60000} min ago on this TV, going straight to go2rtc MJPEG")
+                startMjpeg()
+            } else {
+                val web = NativeWebRtcView(context, content.webrtcUrl, content.muted) {
+                    views.posterDone = true
+                    views.poster?.let { box.removeView(it) }
+                    box.background = null
+                    spinner.visibility = View.GONE
+                    prefs.edit().remove(PREF_WEBRTC_FAILED_AT).apply()
+                }
+                box.addView(web, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                views.webRtc = web
+                views.mjpegJob = scope.launch {
+                    kotlinx.coroutines.delay(WEBRTC_FALLBACK_MS)
+                    if (views.webRtc !== web || views.posterDone) return@launch
+                    Log.i(TAG, "show: no WebRTC frame after ${WEBRTC_FALLBACK_MS}ms, falling back to go2rtc MJPEG")
+                    prefs.edit().putLong(PREF_WEBRTC_FAILED_AT, System.currentTimeMillis()).apply()
+                    views.webRtc = null
+                    web.stopStream()
+                    box.removeView(web)
+                    web.release()
+                    startMjpeg()
+                }
+            }
+        } else if (content.hlsUrl != null) {
             // Inflated (not `PlayerView(context)` directly) — surface_type=texture_view can only
             // be set via this XML attribute at construction, there's no post-hoc setter for it.
             // texture_view is load-bearing here, not cosmetic: the default SurfaceView is
@@ -651,6 +719,11 @@ class OverlayWindowController(private val context: Context) {
         ImageFetcher.stopIfAnimated(views.iconView?.drawable)
         views.iconView = null
         stopVideo(views)
+        views.mjpegJob?.cancel()
+        views.mjpegJob = null
+        val web = views.webRtc
+        views.webRtc = null
+        web?.stopStream()          // close the peer connection now; the WebView itself goes after removeView
         views.poster = null
         views.posterDone = false
         val view = views.rootView
@@ -658,7 +731,10 @@ class OverlayWindowController(private val context: Context) {
         if (view != null) {
             animateExit(view, views.position) {
                 runCatching { (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
+                web?.release()
             }
+        } else {
+            web?.release()
         }
     }
 
@@ -751,6 +827,9 @@ class OverlayWindowController(private val context: Context) {
         const val SOFTWARE_START_BUFFER_MS = 500
         const val SOFTWARE_CATCH_UP_MS = 600
         const val SNAPSHOT_FETCHERS = 1 // measured: a second one added load, not pictures (HA/Frigate is the limit)
+        const val WEBRTC_FALLBACK_MS = 20_000L // no WebRTC frame by then -> go2rtc MJPEG (a cold camera over the village link alone takes 7-14 s)
+        const val WEBRTC_RETRY_MS = 6L * 3600_000L // after a failure, go straight to MJPEG this long
+        const val PREF_WEBRTC_FAILED_AT = "webrtc_native_failed_at"
         val DECODER_ERRORS = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
     }
 }

@@ -72,6 +72,7 @@ class CameraOverlayService : Service() {
         val textLayout: TextLayout,
         val iconUrl: String?,
         val iconSizeDp: Int,
+        val webrtcUrl: String? = null,
     )
 
     override fun onCreate() {
@@ -127,6 +128,8 @@ class CameraOverlayService : Service() {
         val iconUrl = intent.getStringExtra(EXTRA_ICON_URL)?.takeIf { it.isNotBlank() }
         val iconSizeDp = intent.getIntExtra(EXTRA_ICON_SIZE_DP, 32)
         val snapshotFps = intent.getIntExtra("snapshot_fps", 0).coerceIn(0, 30)
+        // go2rtc WebRTC endpoint (http://<host>:1984/api/webrtc?src=<stream>) — optional, new in 0.4.0
+        val webrtcUrl = intent.getStringExtra("webrtc_url")?.takeIf { it.isNotBlank() }
 
         // Independent of the visual overlay entirely — plays on every trigger that asks for it,
         // even one that's a no-op for the visual (the same camera/message already showing just
@@ -135,7 +138,7 @@ class CameraOverlayService : Service() {
             overlay.playSound(soundUrl)
         }
 
-        if (entityId == null && videoUrl == null && imageUrl == null && title == null && message == null && iconUrl == null) {
+        if (webrtcUrl == null && entityId == null && videoUrl == null && imageUrl == null && title == null && message == null && iconUrl == null) {
             if (soundUrl == null && !chime) {
                 Log.w(TAG, "handleShow: nothing to show (no entity_id/video_url/image_url/title/message/icon_url/sound), stopping")
             }
@@ -154,13 +157,14 @@ class CameraOverlayService : Service() {
         // the SAME call exactly as before; a message-only call (no visual at all) gets the shared
         // "message" slot instead, so it can coexist with whatever's already showing in "visual"
         // rather than tearing it down.
-        val slot = explicitSlot ?: if (entityId != null || videoUrl != null || imageUrl != null) DEFAULT_VISUAL_SLOT else DEFAULT_MESSAGE_SLOT
+        val slot = explicitSlot ?: if (webrtcUrl != null || entityId != null || videoUrl != null || imageUrl != null) DEFAULT_VISUAL_SLOT else DEFAULT_MESSAGE_SLOT
         val jobs = jobsFor(slot)
 
         val request = ShowRequest(
             entityId, videoUrl, imageUrl, title, message, position, size,
             loadingOpacity, textPosition, textBackgroundOpacity, roundedCorners, okWebhookUrl,
             okResponseMessage, okResponseImageUrl, muted, marginDp, textLayout, iconUrl, iconSizeDp,
+            webrtcUrl,
         )
 
         // The exact same content is already showing in this slot (or already being resolved) — a
@@ -200,21 +204,29 @@ class CameraOverlayService : Service() {
             var posterToken: String? = null
             var snapshotUrl: String? = null
             var snapshotToken: String? = null
-            if (videoUrl == null && entityId != null && snapshotFps > 0) {
-                val prefs = HaConfigPrefs(this@CameraOverlayService)
-                if (!prefs.haBaseUrl.isNullOrBlank() && !prefs.haToken.isNullOrBlank()) {
-                    snapshotUrl = prefs.haBaseUrl!!.trimEnd('/') + "/api/camera_proxy/" + entityId
-                    snapshotToken = prefs.haToken
-                }
-            }
-            if (videoUrl != null && entityId != null) {
+            if (webrtcUrl != null && entityId != null) {
+                // WebRTC plays the video; the entity's snapshot fills the box until it does.
                 val prefs = HaConfigPrefs(this@CameraOverlayService)
                 if (!prefs.haBaseUrl.isNullOrBlank() && !prefs.haToken.isNullOrBlank()) {
                     posterUrl = prefs.haBaseUrl!!.trimEnd('/') + "/api/camera_proxy/" + entityId
                     posterToken = prefs.haToken
                 }
             }
-            val hlsUrl = when {
+            if (webrtcUrl == null && videoUrl == null && entityId != null && snapshotFps > 0) {
+                val prefs = HaConfigPrefs(this@CameraOverlayService)
+                if (!prefs.haBaseUrl.isNullOrBlank() && !prefs.haToken.isNullOrBlank()) {
+                    snapshotUrl = prefs.haBaseUrl!!.trimEnd('/') + "/api/camera_proxy/" + entityId
+                    snapshotToken = prefs.haToken
+                }
+            }
+            if (webrtcUrl == null && videoUrl != null && entityId != null) {
+                val prefs = HaConfigPrefs(this@CameraOverlayService)
+                if (!prefs.haBaseUrl.isNullOrBlank() && !prefs.haToken.isNullOrBlank()) {
+                    posterUrl = prefs.haBaseUrl!!.trimEnd('/') + "/api/camera_proxy/" + entityId
+                    posterToken = prefs.haToken
+                }
+            }
+            val hlsUrl = if (webrtcUrl != null) null else when {
                 videoUrl != null && YoutubeResolver.isYoutubeUrl(videoUrl) -> YoutubeResolver.resolveStreamUrl(videoUrl)
                 videoUrl != null -> videoUrl
                 else -> null
@@ -252,6 +264,7 @@ class CameraOverlayService : Service() {
                 snapshotUrl = snapshotUrl,
                 snapshotToken = snapshotToken,
                 snapshotFps = snapshotFps,
+                webrtcUrl = webrtcUrl,
                 title = title,
                 message = message,
                 position = position,

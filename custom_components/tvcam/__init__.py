@@ -40,6 +40,10 @@ from .const import (
     ATTR_CATCH_UP_MS,
     ATTR_LATENCY_LOG,
     ATTR_SNAPSHOT_FPS,
+    ATTR_WEBRTC_PORT,
+    ATTR_WEBRTC_SRC,
+    ATTR_WEBRTC_URL,
+    DEFAULT_WEBRTC_PORT,
     DECODERS,
     ATTR_OK_RESPONSE_IMAGE_PATH,
     ATTR_OK_RESPONSE_IMAGE_URL,
@@ -118,6 +122,9 @@ SHOW_SCHEMA = vol.Schema(
         vol.Optional(ATTR_CATCH_UP_MS): vol.All(vol.Coerce(int), vol.Range(min=0, max=10_000)),
         vol.Optional(ATTR_LATENCY_LOG): cv.boolean,
         vol.Optional(ATTR_SNAPSHOT_FPS): vol.All(vol.Coerce(int), vol.Range(min=0, max=30)),
+        vol.Optional(ATTR_WEBRTC_SRC): cv.string,
+        vol.Optional(ATTR_WEBRTC_URL): cv.string,
+        vol.Optional(ATTR_WEBRTC_PORT, default=DEFAULT_WEBRTC_PORT): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
         vol.Optional(ATTR_SLOT): cv.string,
         vol.Optional(ATTR_MARGIN, default=DEFAULT_MARGIN): vol.All(vol.Coerce(int), vol.Range(min=0, max=200)),
     },
@@ -170,6 +177,7 @@ def _build_command(
     catch_up_ms: int | None = None,
     latency_log: bool = False,
     snapshot_fps: int | None = None,
+    webrtc_url: str | None = None,
 ) -> str:
     parts = ["am", "broadcast", "--include-stopped-packages", "-p", PACKAGE_NAME, "-a", action]
     if camera_entity:
@@ -228,6 +236,8 @@ def _build_command(
         parts += ["--ez", "latency_log", "true"]
     if snapshot_fps:
         parts += ["--ei", "snapshot_fps", str(int(snapshot_fps))]
+    if webrtc_url:
+        parts += ["--es", "webrtc_url", _shell_quote(webrtc_url)]
     if duration:
         parts += ["--el", "duration_ms", str(int(duration * 1000))]
     return " ".join(parts)
@@ -273,6 +283,26 @@ def _local_url_from_config_path(hass: HomeAssistant, path: str) -> str | None:
     return f"{base}/local/{rest}"
 
 
+def _webrtc_url(hass: HomeAssistant, data) -> str | None:
+    """go2rtc's WebRTC endpoint for the TV: webrtc_url as given, or built from webrtc_src on the
+    HA host (go2rtc of the WebRTC Camera integration / add-on listens there, default port 1984)."""
+    from urllib.parse import quote, urlparse
+
+    if data.get(ATTR_WEBRTC_URL):
+        return data[ATTR_WEBRTC_URL]
+    src = data.get(ATTR_WEBRTC_SRC)
+    if not src:
+        return None
+    try:
+        base = get_url(hass, allow_external=False, allow_cloud=False)
+    except NoURLAvailableError:
+        _LOGGER.warning("tvcam: no internal Home Assistant URL configured; webrtc_src ignored")
+        return None
+    host = urlparse(base).hostname
+    port = data.get(ATTR_WEBRTC_PORT, DEFAULT_WEBRTC_PORT)
+    return f"http://{host}:{port}/api/webrtc?src={quote(src, safe='')}"
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _send(entity_ids: list[str], command: str) -> None:
         for target in entity_ids:
@@ -295,7 +325,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sound_url = call.data.get(ATTR_SOUND_URL)
         chime = call.data.get(ATTR_CHIME, False)
         icon_url = call.data.get(ATTR_ICON_URL)
-        if not camera_entity and not video_url and not image_url and not title and not message and not icon_url and not sound_url and not chime:
+        webrtc_url = _webrtc_url(hass, call.data)
+        if not webrtc_url and not camera_entity and not video_url and not image_url and not title and not message and not icon_url and not sound_url and not chime:
             _LOGGER.warning(
                 "tvcam.show called with no camera_entity/video_url/image_url/title/message/icon_url/sound_url/chime — nothing to show",
             )
@@ -337,6 +368,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             catch_up_ms=call.data.get(ATTR_CATCH_UP_MS),
             latency_log=call.data.get(ATTR_LATENCY_LOG, False),
             snapshot_fps=call.data.get(ATTR_SNAPSHOT_FPS),
+            webrtc_url=webrtc_url,
         )
         await _send(call.data[ATTR_ENTITY_ID], command)
 

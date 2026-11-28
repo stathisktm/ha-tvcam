@@ -44,6 +44,12 @@ ATTR_START_BUFFER_MS = "start_buffer_ms"
 ATTR_CATCH_UP_MS = "catch_up_ms"
 ATTR_LATENCY_LOG = "latency_log"
 ATTR_SNAPSHOT_FPS = "snapshot_fps"
+# WebRTC from go2rtc (0.4.0): webrtc_src = go2rtc stream name, served by go2rtc on the HA host
+# (internal URL host, port webrtc_port); webrtc_url = full http://host:port/api/webrtc?src=... instead.
+ATTR_WEBRTC_SRC = "webrtc_src"
+ATTR_WEBRTC_URL = "webrtc_url"
+ATTR_WEBRTC_PORT = "webrtc_port"
+DEFAULT_WEBRTC_PORT = 1984
 DECODERS = ["auto", "software", "hardware"]
 
 POSITIONS = ["top_left", "top_right", "bottom_left", "bottom_right", "center"]

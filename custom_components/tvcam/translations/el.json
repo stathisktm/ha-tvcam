@@ -138,6 +138,18 @@
         "snapshot_fps": {
           "name": "Εικόνες ανά δευτερόλεπτο",
           "description": "Με camera_entity (χωρίς video_url): η τελευταία εικόνα της κάμερας τόσες φορές το δευτερόλεπτο αντί για ροή — ανοίγει αμέσως και αντέχει αργή σύνδεση (ιδανικό για κάμερες Frigate)."
+        },
+        "webrtc_src": {
+          "name": "Ροή WebRTC (go2rtc)",
+          "description": "Όνομα ροής του go2rtc (π.χ. Aylh) για προβολή με WebRTC, όπως η κάρτα webrtc-camera: μένει σχεδόν ζωντανή ακόμα και σε κακή σύνδεση. Υπερισχύει του video_url/snapshot_fps· το camera_entity δείχνεται σαν εικόνα μέχρι να ξεκινήσει."
+        },
+        "webrtc_url": {
+          "name": "Διεύθυνση WebRTC",
+          "description": "Αντί για webrtc_src: η πλήρης διεύθυνση του go2rtc, π.χ. http://192.168.33.107:1984/api/webrtc?src=Aylh"
+        },
+        "webrtc_port": {
+          "name": "Θύρα go2rtc",
+          "description": "Θύρα του API του go2rtc για το webrtc_src (προεπιλογή 1984)."
         }
       }
     },

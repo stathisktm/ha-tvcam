@@ -16,8 +16,10 @@ android {
         // use) only exists from API 26 onward; no reason to carry pre-26 fallback code here.
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.0"
+        // the native WebRTC library is large: ship only the ARM builds TVs use
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     buildTypes {
@@ -82,6 +84,11 @@ dependencies {
     // Built-in WebSocket support (OkHttpClient.newWebSocket) — no separate dependency needed for
     // talking to Home Assistant's WebSocket API.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Native WebRTC (0.4.0) for webrtc_url — like HA's webrtc-camera card, but decoding H.264 with
+    // Android's own SOFTWARE decoder (PlatformSoftwareVideoDecoderFactory -> c2.android.avc), since
+    // the main TV's hardware decoder is busy with live TV and WebView has no software H.264.
+    implementation("io.github.webrtc-sdk:android:150.7871.09")
 
     // Same version already pinned in tv/build.gradle.kts — resolves a YouTube video_url into an
     // actual playable stream URL (a youtube.com/watch link on its own isn't media, just a page).

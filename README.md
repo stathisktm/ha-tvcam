@@ -49,7 +49,25 @@ data:
 Τα εικονίδια είναι από το [Iris Weather Emoji](https://github.com/stathisktm/iris-weather-emoji). Τα κινούμενα WebP/GIF παίζουν (Android 9+).
 
 ## Πεδία του `tvcam.show`
-`camera_entity`, `video_url` (HLS/RTSP/HTTP/YouTube), `image_url`, `image_path`, `title`, `message`, `icon_url`, `icon_size`, `duration` (0 = μόνιμο), `position`, `size`, `slot`, `margin`, `text_layout`, `text_position`, `text_background_opacity`, `rounded_corners`, `sound_url`, `chime`, `muted`, `ok_webhook_id` (κουμπί OK → webhook) κ.ά. Η πλήρης περιγραφή φαίνεται στο Home Assistant, στις Ενέργειες.
+`camera_entity`, `video_url` (HLS/RTSP/HTTP/YouTube), `image_url`, `image_path`, `title`, `message`, `icon_url`, `icon_size`, `duration` (0 = μόνιμο), `position`, `size`, `slot`, `margin`, `text_layout`, `text_position`, `text_background_opacity`, `rounded_corners`, `sound_url`, `chime`, `muted`, `ok_webhook_id` (κουμπί OK → webhook), `webrtc_src` / `webrtc_url` / `webrtc_port` κ.ά. Η πλήρης περιγραφή φαίνεται στο Home Assistant, στις Ενέργειες.
+
+### WebRTC από go2rtc, όπως η κάρτα webrtc-camera (v0.4.0)
+```yaml
+action: tvcam.show
+target:
+  entity_id: media_player.tv_adb
+data:
+  webrtc_src: Aylh                    # όνομα ροής στο go2rtc (στον host του HA, θύρα 1984)
+  camera_entity: camera.aule          # προαιρετικό: η τελευταία εικόνα αμέσως, μέχρι να ξεκινήσει το βίντεο
+  muted: true
+```
+- **Σύνδεση:** ίδια με την κάρτα. WebSocket `/api/ws` με trickle ICE, UDP, χωρίς buffer. Μένει σχεδόν ζωντανό ακόμα και σε κακή σύνδεση με την κάμερα.
+- **Αποκωδικοποίηση:** native WebRTC με τον **software** decoder H.264 του Android. Παίζει και όταν η TV κρατάει τον hardware decoder για τη ζωντανή τηλεόραση, κάτι που το WebView δεν μπορεί.
+- **Μετρήσεις σε TCL 75'' πάνω από ζωντανή TV:** πρώτη εικόνα σε 1,8–3,3 δευτερόλεπτα. Πριν έκανε 10–16 δευτερόλεπτα με RTSP ή snapshots.
+- **Ασφάλεια:**
+  - Αν το go2rtc δεν απαντήσει σε 6 δευτερόλεπτα, ξαναδοκιμάζει.
+  - Αν σε 20 δευτερόλεπτα δεν έρθει εικόνα, γυρίζει στο MJPEG του ίδιου go2rtc.
+- `webrtc_url`: πλήρης διεύθυνση, π.χ. `http://192.168.1.10:1984/api/webrtc?src=Aylh`, αν το go2rtc δεν τρέχει στον host του HA.
 
 ## Build της εφαρμογής
 ```bash
