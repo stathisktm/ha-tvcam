@@ -828,7 +828,10 @@ class OverlayWindowController(private val context: Context) {
         const val SOFTWARE_CATCH_UP_MS = 600
         const val SNAPSHOT_FETCHERS = 1 // measured: a second one added load, not pictures (HA/Frigate is the limit)
         const val WEBRTC_FALLBACK_MS = 20_000L // no WebRTC frame by then -> go2rtc MJPEG (a cold camera over the village link alone takes 7-14 s)
-        const val WEBRTC_RETRY_MS = 6L * 3600_000L // after a failure, go straight to MJPEG this long
+        // 0.4.1: 0 = every show tries WebRTC first again. Native WebRTC decodes in software on top
+        // of live TV, so one failed show (go2rtc restarting, village link down) must not pin the
+        // TV to slow MJPEG for hours — 0.4.0 used 6 h here and the big TV stayed on MJPEG.
+        const val WEBRTC_RETRY_MS = 0L
         const val PREF_WEBRTC_FAILED_AT = "webrtc_native_failed_at"
         val DECODER_ERRORS = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
     }
