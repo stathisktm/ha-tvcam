@@ -16,8 +16,8 @@ android {
         // use) only exists from API 26 onward; no reason to carry pre-26 fallback code here.
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.4.1"
+        versionCode = 7
+        versionName = "0.4.2"
         // the native WebRTC library is large: ship only the ARM builds TVs use
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }

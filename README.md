@@ -51,6 +51,8 @@ data:
 ## Πεδία του `tvcam.show`
 `camera_entity`, `video_url` (HLS/RTSP/HTTP/YouTube), `image_url`, `image_path`, `title`, `message`, `icon_url`, `icon_size`, `duration` (0 = μόνιμο), `position`, `size`, `slot`, `margin`, `text_layout`, `text_position`, `text_background_opacity`, `rounded_corners`, `sound_url`, `chime`, `muted`, `ok_webhook_id` (κουμπί OK → webhook), `webrtc_src` / `webrtc_url` / `webrtc_port` κ.ά. Η πλήρης περιγραφή φαίνεται στο Home Assistant, στις Ενέργειες.
 
+Οι εικόνες (`image_url` / `image_path` / `icon_url`) μπορούν να είναι και **κινούμενες** (animated WebP/GIF): παίζουν σε επανάληψη (εφαρμογή TV 0.4.2+).
+
 ### WebRTC από go2rtc, όπως η κάρτα webrtc-camera (v0.4.0)
 ```yaml
 action: tvcam.show

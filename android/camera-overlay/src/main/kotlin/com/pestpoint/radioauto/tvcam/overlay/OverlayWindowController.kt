@@ -71,6 +71,7 @@ class OverlayWindowController(private val context: Context) {
         var imageJob: Job? = null
         var iconJob: Job? = null
         var iconView: ImageView? = null
+        var imageView: ImageView? = null
         /** Remembered purely so [teardown] can animate the exit in the same direction the window
          *  entered from, without needing the caller to pass [OverlayContent] again just to hide it. */
         var position: OverlayPosition = OverlayPosition.BOTTOM_END
@@ -523,17 +524,22 @@ class OverlayWindowController(private val context: Context) {
             // fetch fails (box stays at its original fixed size either way).
             val imageView = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
             box.addView(imageView, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            views.imageView = imageView
             views.imageJob = scope.launch {
-                val bitmap = ImageFetcher.fetch(content.imageUrl)
-                if (bitmap != null) {
-                    imageView.setImageBitmap(bitmap)
+                // fetchDrawable keeps animation: an animated WebP/GIF image plays (looping), a photo
+                // is a plain static drawable exactly as before.
+                val drawable = ImageFetcher.fetchDrawable(content.imageUrl, context.resources)
+                    ?.takeIf { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 }
+                if (drawable != null) {
+                    imageView.setImageDrawable(drawable)
+                    ImageFetcher.startIfAnimated(drawable)
                     // Free-size the box to the photo's own natural aspect ratio (still capped by
                     // content.size as a MAX, not a forced exact size) instead of leaving it
                     // letterboxed inside a fixed-aspect box — a deliberate one-time resize "pop"
                     // once the real dimensions are known, traded for never needing letterbox bars
                     // at all for a photo. No longer letterboxed, so the loading placeholder's
                     // background is simply cleared, same as the video case.
-                    resizeVisualToNaturalAspect(views, box, bitmap.width, bitmap.height, content, density)
+                    resizeVisualToNaturalAspect(views, box, drawable.intrinsicWidth, drawable.intrinsicHeight, content, density)
                     box.background = null
                 } else {
                     // Fetch failed — solid black, not null, so a non-matching-aspect box (still at
@@ -718,6 +724,8 @@ class OverlayWindowController(private val context: Context) {
         views.iconJob = null
         ImageFetcher.stopIfAnimated(views.iconView?.drawable)
         views.iconView = null
+        ImageFetcher.stopIfAnimated(views.imageView?.drawable)
+        views.imageView = null
         stopVideo(views)
         views.mjpegJob?.cancel()
         views.mjpegJob = null
